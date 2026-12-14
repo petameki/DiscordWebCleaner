@@ -1,0 +1,13 @@
+node_modules/
+coverage/
+test-results/
+.env*
+*.zip
+*.log
+*.pem
+*.key
+exports/
+backups/
+discord-backup-*
+.DS_Store
+Thumbs.db
