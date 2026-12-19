@@ -1,20 +1,24 @@
 // Injected into MAIN. Keep dependencies inside the function.
 async function discordRequest(request) {
+  const stopsKey = Symbol.for('discord-cleaner-stops');
   const controller = new AbortController();
   let submitted = false;
   // Stop can cancel preflight. An already submitted deletion needs its actual result.
   const cancel = () => { if (!submitted) controller.abort(); };
   const event = 'discord-cleaner-stop-' + request.operation;
   window.addEventListener(event, cancel, { once: true });
+  if (globalThis[stopsKey]?.delete(request.operation)) controller.abort();
   const timer = setTimeout(() => controller.abort(), 35000);
   try {
     return await perform();
   } finally {
     clearTimeout(timer);
     window.removeEventListener(event, cancel);
+    globalThis[stopsKey]?.delete(request.operation);
   }
 
   async function perform() {
+    if (controller.signal.aborted) return { skipped: true, status: 0 };
     const idPattern = /^[1-9]\d{16,19}$/;
     function sameChannel() {
       const target = /^\/channels\/(\d{17,20})\/(\d{17,20})(?:\/\d{17,20})?\/?$/.exec(location.pathname);
@@ -136,22 +140,25 @@ async function discordRequest(request) {
       }
     }
 
-    const users = await findModule(runtime, request.modules?.users, ['"UserStore"', 'getCurrentUser'],
-      value => value.constructor?.displayName === 'UserStore' && typeof value.getCurrentUser === 'function', '287809');
+    const users = request.modules?.users === null
+      ? {}
+      : await findModule(runtime, request.modules?.users, ['"UserStore"', 'getCurrentUser'],
+        value => value.constructor?.displayName === 'UserStore' && typeof value.getCurrentUser === 'function', '287809');
+    const modules = { transport: transport.id, users: users.id ?? null };
     let account;
     try { account = users.value?.getCurrentUser(); } catch { /* Resolve the identity through the same session below. */ }
     if (!idPattern.test(account?.id || '')) {
       const identity = await call('get', { url: '/users/@me' });
       if (!idPattern.test(identity.body?.id || '') || identity.status !== 200) {
         if (!identity.status || identity.status === 429 || identity.status >= 500) {
-          return { identityRetry: true, status: identity.status, retry: identity.retry };
+          return { identityRetry: true, status: identity.status, retry: identity.retry, modules,
+            ...(identity.skipped ? { skipped: true } : {}) };
         }
         return { fatal: `Discord에서 로그인한 계정을 확인하지 못했습니다. (계정 응답 HTTP ${identity.status})` };
       }
       account = identity.body;
     }
     if (request.author && request.author !== account.id) return { fatal: '로그인한 계정이 바뀌었습니다. 다시 조회하세요.' };
-    const modules = { transport: transport.id, users: users.id };
 
     if (request.action === 'search' && (!request.before || idPattern.test(request.before))) {
       const query = { author_id: [account.id], channel_id: [request.channel], limit: 25, sort_by: 'timestamp', sort_order: 'desc' };
@@ -159,7 +166,8 @@ async function discordRequest(request) {
       const reply = await call('get', { url: `/guilds/${request.guild}/messages/search`, query });
       if (reply.status !== 200 || !Array.isArray(reply.body?.messages)) {
         if (reply.status === 200) return { fatal: '검색 결과 형식을 확인할 수 없습니다. Discord 웹 버전을 확인하세요.' };
-        return { status: reply.status, retry: reply.retry, modules };
+        return { status: reply.status, retry: reply.retry, modules,
+          ...(reply.skipped ? { skipped: true } : {}) };
       }
 
       const records = reply.body.messages.flat().filter(message =>
@@ -192,7 +200,9 @@ async function discordRequest(request) {
           idPattern.test(row?.id || '') && row.author === account.id && row.channel === request.channel)) {
       const [row] = request.rows;
       const reply = await call('del', { url: `/channels/${request.channel}/messages/${row.id}` });
-      if (reply.skipped) return { fatal: '요청 전 중지되었거나 채널이 바뀌었습니다. 다시 조회하세요.' };
+      if (reply.skipped) {
+        return { skipped: true, status: 0, fatal: '요청 전 중지되었거나 채널이 바뀌었습니다. 다시 조회하세요.' };
+      }
       return { id: row.id, status: reply.status, code: Number(reply.body?.code) || 0,
         retry: reply.retry, modules };
     }

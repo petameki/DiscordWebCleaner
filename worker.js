@@ -20,7 +20,14 @@ function stop(job) {
   if (!job.operation) return;
   void chrome.scripting.executeScript({
     target: job.target, world: 'MAIN',
-    func: operation => { window.dispatchEvent(new Event('discord-cleaner-stop-' + operation)); },
+    func: operation => {
+      const stopsKey = Symbol.for('discord-cleaner-stops');
+      const stops = globalThis[stopsKey] || (globalThis[stopsKey] = new Map());
+      const now = Date.now();
+      for (const [id, at] of stops) if (now - at > 120000) stops.delete(id);
+      stops.set(operation, now);
+      window.dispatchEvent(new Event('discord-cleaner-stop-' + operation));
+    },
     args: [job.operation],
   }).catch(() => {});
 }
@@ -43,6 +50,7 @@ async function remote(job, request) {
       if (request.action === 'delete') return { status: 0 };
       throw Error('Discord 탭에서 응답을 받지 못했습니다. 탭을 새로고침하고 다시 조회하세요.');
     }
+    if (result.skipped && job.stopped) return null;
     if (result.fatal) throw Error(result.fatal);
     if (result.modules) job.modules = result.modules;
     if (result.identityRetry && request.action === 'delete' && result.status !== 429) {
@@ -146,7 +154,7 @@ async function search(job) {
   const found = new Set();
   while (!job.stopped) {
     const result = await requestWithCooldown(job, { action: 'search', author, before }, `검색 ${found.size}개`);
-    if (job.stopped) break;
+    if (!result || job.stopped) break;
     const delayedPage = !result.next && (result.lookingBack || result.total > 0);
     if (result.status !== 200 || result.nonAdvancing || delayedPage) {
       if (accessLost(result.status)) throw Error('Discord에서 이 채널을 검색할 수 없습니다. 로그인과 채널 접근 상태를 확인하세요.');

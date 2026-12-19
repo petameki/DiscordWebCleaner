@@ -29,6 +29,9 @@ test('multiple types, body, filename and exclusions', () => {
 test('emoji counts as one Unicode code point', () => {
   assert.ok(matcher({max:'3'})({...row,text:'안녕😊'}));
   assert.ok(!matcher({max:'2'})({...row,text:'안녕😊'}));
+  assert.ok(matcher({max:'0'})({...row,text:''}));
+  assert.ok(matcher({max:0})({...row,text:''}));
+  assert.ok(!matcher({max:0})({...row,text:'a'}));
 });
 test('HTML renders untrusted content as text', () => {
   const hostile = {...row,text:'<script>alert("x")</script>',attachments:[{name:'<img src=x>'}]};

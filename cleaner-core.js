@@ -31,7 +31,7 @@
     return row => (!type || row.types.has(type)) &&
       (!from || row.day >= from) && (!to || row.day <= to) &&
       (!term || row.searchable.includes(term)) && !omit.some(s => row.searchable.includes(s)) &&
-      (!max || Array.from(row.text).length <= Number(max));
+      (max === '' || max == null || Array.from(row.text).length <= Number(max));
   }
 
   function duration(seconds) {

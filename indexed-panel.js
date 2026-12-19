@@ -37,7 +37,7 @@
   const display = i => matches[ui.sort.value === 'asc' ? matches.length - 1 - i : i];
   const limit = () => Math.ceil(matches.length / pageSize);
   const context = () => {
-    ui.context.textContent = preview ? [account, '#' + preview.split('/').at(-1)].filter(Boolean).join('  ·  ') : 'Discord Web Cleaner · 3.1';
+    ui.context.textContent = preview ? [account, '#' + preview.split('/').at(-1)].filter(Boolean).join('  ·  ') : 'Discord Web Cleaner · 3.1.1';
     ui.context.title = ui.context.textContent;
   };
 
@@ -425,16 +425,17 @@
     start({ action: 'delete', path: preview, spacing: Number(ui.spacing.value),
       rows: rows.map(({ id, author, channel }) => ({ id, author, channel })) });
   };
-  ui.cancelScan.onclick = ui.stop.onclick = () => {
+  function stopJob() {
     if (!running || running.stopping) return;
     running.stopping = true;
     sync();
     status(running.action === 'search' ? '불러오기를 멈추고 있어요.' : '이미 보낸 요청의 결과를 기다리는 중입니다.');
     try { running.port.postMessage({ action: 'stop' }); }
     catch { running?.disconnect(); }
-  };
+  }
+  ui.cancelScan.onclick = ui.stop.onclick = stopJob;
   ui.close.onclick = () => {
-    if (running) { ui.stop.onclick(); return; }
+    if (running) { stopJob(); return; }
     clearPreview();
     resetFilters();
     host.hidden = true;
@@ -445,7 +446,7 @@
   };
   function checkChannel() {
     if (!preview || preview === path()) return;
-    if (running) ui.stop.onclick();
+    if (running) stopJob();
     clearPreview();
     filters.forEach(el => { el.value = ''; });
     type = '';
