@@ -1,0 +1,51 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run unit tests
+        run: node --test tests/core.test.cjs tests/worker.test.cjs tests/client.test.cjs
+
+      - name: Check JS syntax
+        run: |
+          for file in cleaner-core.js discord-client.js indexed-panel.js panel-view.js popup.js worker.js; do
+            node --check "$file"
+          done
+
+      - name: Validate manifest, icons and version labels
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const assert = require("node:assert/strict");
+            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            assert.equal(manifest.manifest_version, 3);
+            assert.ok(manifest.version);
+            for (const iconPath of [
+              ...Object.values(manifest.icons ?? {}),
+              ...Object.values(manifest.action?.default_icon ?? {}),
+            ]) {
+              assert.ok(fs.existsSync(iconPath), "Missing icon: " + iconPath);
+            }
+            for (const [file, pattern] of [
+              ["popup.html", `WEB CLEANER · ${manifest.version}`],
+              ["panel-view.js", `Discord Web Cleaner · ${manifest.version}`],
+              ["indexed-panel.js", `Discord Web Cleaner · ${manifest.version}`],
+              ["사용법.txt", `Discord Web Cleaner ${manifest.version}`],
+            ]) {
+              assert.ok(fs.readFileSync(file, "utf8").includes(pattern), `${file} missing ${pattern}`);
+            }
+          '

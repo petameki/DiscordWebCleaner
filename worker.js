@@ -118,7 +118,6 @@ async function fetchSearchPage(job, request) {
 // A 429 explicitly rejects the request. It does not consume the retry budget for
 // other failures. Wait before resubmitting the same item, with no catch-up bursts.
 async function requestWithCooldown(job, request, progress) {
-  let consecutiveDeleteLimits = 0;
   const deletingRow = request.action === 'delete';
   while (!job.stopped) {
     const reply = deletingRow ? await remote(job, request) : await fetchSearchPage(job, request);
@@ -129,10 +128,7 @@ async function requestWithCooldown(job, request, progress) {
       job.retryLabel = `요청 제한 · ${progress}`;
       continue;
     }
-    const base = reply.retry > 0 ? 5000 : 60000;
-    const backoff = Math.min(base * 2 ** Math.min(consecutiveDeleteLimits++, 8), 900000);
-    job.spacing = Math.min(30000, job.spacing + 2000);
-    const delay = Math.max(backoff, retryDelay(reply.retry, 0), job.spacing);
+    const delay = Math.max(retryDelay(reply.retry, 60000), job.spacing);
     if (job.stopped) break;
     const resume = new Date(Date.now() + delay).toLocaleTimeString('ko-KR', { hour12: false });
     job.send({ type: 'status', spacing: job.spacing, text: `요청 제한 · ${Math.ceil(delay / 1000)}초 대기 후 ${resume} 자동 재개 · ${progress}` });
@@ -268,7 +264,7 @@ chrome.runtime.onConnect.addListener(port => {
     job.action = request.action;
     job.spacing = isDelete
       ? ([2000, 3000, 5000, 10000].includes(request.spacing) ? request.spacing : 2000)
-      : (searchIntervals.has(request.searchSpacing) ? request.searchSpacing : 2000);
+      : (searchIntervals.has(request.searchSpacing) ? request.searchSpacing : 3000);
     jobs.set(tabId, job);
     let restoreTab = false;
     // Pending requests or Discord rate-limit waits can exceed Chrome's normal worker idle time.

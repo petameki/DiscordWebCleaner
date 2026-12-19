@@ -287,3 +287,14 @@ test('identity lookup failure without a user stop remains an error', async () =>
   assert.equal(result.type, 'error');
   assert.equal(requests.length, 1);
 });
+
+test('repeated rate limits honor retry duration without doubling or raising spacing', async () => {
+  const { result, requests } = await simulate(
+    [{ status: 429, retry: 3 }, { status: 429, retry: 3 }, { status: 429, retry: 0 }, { status: 204 }],
+    [rows[0]],
+  );
+  assert.equal(result.total, 1);
+  assert.equal(requests[1].now - requests[0].now, 3200);
+  assert.equal(requests[2].now - requests[1].now, 3200);
+  assert.equal(requests[3].now - requests[2].now, 60000);
+});

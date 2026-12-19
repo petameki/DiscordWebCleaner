@@ -37,21 +37,14 @@
   const display = i => matches[ui.sort.value === 'asc' ? matches.length - 1 - i : i];
   const limit = () => Math.ceil(matches.length / pageSize);
   const context = () => {
-    ui.context.textContent = preview ? [account, '#' + preview.split('/').at(-1)].filter(Boolean).join('  ·  ') : 'Discord Web Cleaner · 3.1.2';
+    ui.context.textContent = preview ? [account, '#' + preview.split('/').at(-1)].filter(Boolean).join('  ·  ') : 'Discord Web Cleaner · 3.2.0';
     ui.context.title = ui.context.textContent;
   };
-
-  function selectedPinCount() {
-    let total = 0;
-    for (const key of selected) if (found.get(key)?.pinned) total++;
-    return total;
-  }
 
   function sync() {
     const busy = locked();
     const canSelect = current() && !busy && !invalid;
     const count = selected.size;
-    const pinned = canSelect ? selectedPinCount() : 0;
     for (const el of [...filters, ...tabs, ui.sort, ui.reset, ui.filters]) el.disabled = busy;
     const loading = running?.action === 'search';
     const showResults = !loading && (scanned || found.size > 0);
@@ -82,13 +75,10 @@
     ui.export.disabled = !canSelect || !count;
     ui.remove.disabled = !canSelect || !count;
     ui.actions.hidden = !ui.confirmation.hidden;
-    ui.confirm.disabled = ui.confirmation.hidden || !count || !current() ||
-      (!ui.confirmLine.hidden && ui.amount.value !== String(count));
+    ui.confirm.disabled = ui.confirmation.hidden || !count || !current();
     ui.notice.textContent = [invalid, partial && '일부 결과만 가져왔습니다.',
-      pinned && `고정 글 ${n(pinned)}개가 선택돼 있어요.`,
       stale && '메시지를 다시 불러오세요.'].filter(Boolean).join(' ');
     ui.alerts.hidden = !ui.notice.textContent;
-    ui.omitPins.hidden = !pinned || !canSelect;
     ui.pages.hidden = !showResults || limit() <= 1;
     ui.prev.disabled = page === 0;
     ui.next.disabled = page + 1 >= limit();
@@ -214,7 +204,6 @@
     preview = account = '';
     scanned = stale = partial = false;
     ui.confirmation.hidden = ui.progress.hidden = true;
-    ui.amount.value = '';
     found.clear();
     selected.clear();
     matches = [];
@@ -234,7 +223,7 @@
     ui.meter.max = data.requested;
     ui.meter.value = done;
     ui.ratio.textContent = `${n(done)} / ${n(data.requested)} · ${Math.floor(100 * done / data.requested)}%`;
-    ui.stats.textContent = `삭제 ${n(data.total)} · 이미 없음 ${n(data.absent)} · 실패 ${n(data.failed)} · 미확인 ${n(data.unknown)} · 미처리 ${n(left)}`;
+    ui.stats.textContent = `삭제 ${n(data.total)} · 이미 삭제됨 ${n(data.absent)} · 실패 ${n(data.failed)} · 미확인 ${n(data.unknown)} · 미처리 ${n(left)}`;
     tick();
   }
 
@@ -357,13 +346,6 @@
     box.scrollTop = 0;
     start({ action: 'search', path: preview, searchSpacing: Number(ui.searchSpacing.value) });
   };
-  ui.omitPins.onclick = () => {
-    if (locked() || !current()) return;
-    for (const key of selected) if (found.get(key)?.pinned) selected.delete(key);
-    anchor = null;
-    sync();
-    status('선택에서 고정 글을 제외했습니다.');
-  };
   ui.all.onchange = () => {
     selected.clear();
     anchor = null;
@@ -403,22 +385,16 @@
   };
   ui.remove.onclick = () => {
     if (locked() || !current() || !selected.size) return;
-    const pinned = selectedPinCount();
-    const detail = pinned ? ` (고정 글 ${n(pinned)}개 포함)` : '';
-    ui.question.textContent = `${account || '내 계정'} · 이 채널에서 선택한 메시지 ${n(selected.size)}개를 삭제할까요?${detail}`;
-    ui.amount.value = '';
-    ui.confirmLine.hidden = selected.size < 10 && !partial;
+    ui.question.textContent = `${account || '내 계정'} · 이 채널에서 선택한 메시지 ${n(selected.size)}개를 삭제할까요?`;
     ui.confirmation.hidden = false;
     sync();
-    (ui.confirmLine.hidden ? ui.cancel : ui.amount).focus();
+    ui.cancel.focus();
     box.scrollTop = box.scrollHeight;
   };
-  ui.amount.oninput = sync;
   ui.cancel.onclick = () => { ui.confirmation.hidden = true; sync(); ui.remove.focus(); };
   ui.confirm.onclick = event => {
     if (!event.isTrusted || running || ui.confirmation.hidden || ui.confirm.disabled || !current()) return;
     const rows = selection();
-    if (!ui.confirmLine.hidden && ui.amount.value !== String(rows.length)) return;
     if (!rows.length || rows.length !== selected.size) return;
     ui.confirmation.hidden = true;
     status('선택한 메시지를 처리하는 중…');

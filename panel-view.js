@@ -10,7 +10,8 @@
     reset: 'M3 4v6h6M4 10a8 8 0 1 1 1 7',
   };
   const icon = key => `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[key]}"/></svg>`;
-  const options = times => times.map(t => `<option value="${t * 1000}"${t === 2 ? ' selected' : ''}>${t}초</option>`).join('');
+  const options = (times, preferred) => times.map(t =>
+    `<option value="${t * 1000}"${t === preferred ? ' selected' : ''}>${t}초${t === preferred ? ' (추천)' : ''}</option>`).join('');
   globalThis.discordCleanerView = `
     <style>
       :host { all:initial; position:fixed; z-index:2147483647; top:18px; right:clamp(8px,calc((100vw - 368px) / 2),18px); color-scheme:dark; }
@@ -94,16 +95,14 @@
       #notice{color:#ffcf86}#status{overflow-wrap:anywhere}
       #progress{display:grid;gap:5px}progress{width:100%;height:7px;border:0;accent-color:#9789ff}
       progress::-webkit-progress-bar{background:#393c50;border-radius:4px}progress::-webkit-progress-value{background:#9f90ff;border-radius:4px}
-      #omitPins{font-size:12px;height:28px;color:#ffda95}
       #confirmation{padding:12px;background:#37232f;border:1px solid #774056;border-radius:12px;display:grid;gap:9px;color:#ffdde4}
-      #amount{max-width:110px}#confirmLine{flex-wrap:wrap}
       .actions{flex-wrap:wrap}#format{padding:0 5px;font-size:12px}
       @container (max-width:400px){.tools,footer,header,#results{padding:10px}.actions{gap:5px}button,select{padding:0 7px}.tabs button{padding:0 8px}}
     </style>
     <section role="region" aria-label="내 메시지 정리">
       <header id="drag">
         <div class="row"><span class="icon">${icon('mark')}</span>
-          <div><h2>내 메시지 정리</h2><small id="context">Discord Web Cleaner · 3.1.2</small></div>
+          <div><h2>내 메시지 정리</h2><small id="context">Discord Web Cleaner · 3.2.0</small></div>
         </div>
         <div class="row">
           <button class="ghost" id="prefs" title="간격 설정" aria-label="간격 설정" aria-expanded="false">${icon('sliders')}</button>
@@ -111,9 +110,9 @@
         </div>
       </header>
       <div id="settings" hidden>
-          <label>조회 간격<select id="searchSpacing">${options([1,2,3,5,10,15,30])}</select></label>
-          <label>삭제 간격<select id="spacing">${options([2,3,5,10])}</select></label>
-          <small>간격만 이 브라우저에 저장합니다. 요청 제한 시 대기 후 재개합니다.</small>
+          <label>조회 간격<select id="searchSpacing">${options([1,2,3,5,10,15,30], 3)}</select></label>
+          <label>삭제 간격<select id="spacing">${options([2,3,5,10], 2)}</select></label>
+          <small>추천: 조회 3초 · 삭제 2초. 간격만 이 브라우저에 저장하며, 요청 제한 시 대기 후 재개합니다.</small>
         </div>
       <div id="welcome">
         <svg class="illustration" viewBox="0 0 92 74" aria-hidden="true">
@@ -158,7 +157,7 @@
         <button class="ghost" id="next" aria-label="다음 페이지">${icon('right')}</button>
       </div>
       <footer id="footer" hidden>
-        <div class="row spread" id="alerts" hidden><p id="notice"></p><button id="omitPins" hidden>고정 글 제외</button></div>
+        <div class="row spread" id="alerts" hidden><p id="notice"></p></div>
         <div id="progress" hidden><div class="row spread"><b id="ratio"></b><span id="elapsed"></span></div>
           <progress id="meter" max="1" value="0"></progress><p id="stats"></p></div>
         <p id="status" role="status"></p>
@@ -170,8 +169,7 @@
         </div>
         <div id="confirmation" role="group" aria-label="삭제 확인" hidden>
           <strong id="question"></strong>
-          <p>삭제한 글은 복구할 수 없습니다. 요청 제한 시 자동으로 재개합니다.</p>
-          <label id="confirmLine">선택한 개수를 입력하세요<input type="text" id="amount" inputmode="numeric" autocomplete="off"></label>
+          <p>반복 작업으로 요청 제한이 걸리면 잠시 대기한 뒤 자동으로 재개합니다.</p>
           <div class="row"><button id="cancel" class="grow">취소</button><button id="confirm" class="danger grow">삭제 시작</button></div>
         </div>
       </footer>

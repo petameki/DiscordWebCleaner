@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run unit tests
+        run: node --test tests/core.test.cjs tests/worker.test.cjs tests/client.test.cjs
+
+      - name: Check JS syntax
+        run: |
+          for file in cleaner-core.js discord-client.js indexed-panel.js panel-view.js popup.js worker.js; do
+            node --check "$file"
+          done
+
+      - name: Validate manifest, icons, version labels and tag
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const assert = require("node:assert/strict");
+            const manifest = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            assert.equal(manifest.manifest_version, 3);
+            assert.equal(process.env.GITHUB_REF_NAME, `v${manifest.version}`, "Tag must match manifest version");
+            for (const iconPath of [
+              ...Object.values(manifest.icons ?? {}),
+              ...Object.values(manifest.action?.default_icon ?? {}),
+            ]) {
+              assert.ok(fs.existsSync(iconPath), "Missing icon: " + iconPath);
+            }
+            for (const [file, pattern] of [
+              ["popup.html", `WEB CLEANER · ${manifest.version}`],
+              ["panel-view.js", `Discord Web Cleaner · ${manifest.version}`],
+              ["indexed-panel.js", `Discord Web Cleaner · ${manifest.version}`],
+              ["사용법.txt", `Discord Web Cleaner ${manifest.version}`],
+            ]) {
+              assert.ok(fs.readFileSync(file, "utf8").includes(pattern), `${file} missing ${pattern}`);
+            }
+          '
+
+      - name: Build extension archive
+        run: |
+          ARCHIVE="DiscordWebCleaner-${GITHUB_REF_NAME}.zip"
+          python3 - "$ARCHIVE" <<'PY'
+          import os, sys, zipfile
+          archive = sys.argv[1]
+          items = [
+              "manifest.json",
+              "popup.html",
+              "popup.js",
+              "worker.js",
+              "discord-client.js",
+              "cleaner-core.js",
+              "panel-view.js",
+              "indexed-panel.js",
+              "사용법.txt",
+              "LICENSE",
+          ]
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for name in items:
+                  zf.write(name, arcname=name)
+              for root, _, files in os.walk("icons"):
+                  for filename in sorted(files):
+                      full = os.path.join(root, filename)
+                      zf.write(full, arcname=full.replace(os.sep, "/"))
+          PY
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "$ARCHIVE" \
+            --title "Discord Web Cleaner ${GITHUB_REF_NAME}" \
+            --generate-notes
