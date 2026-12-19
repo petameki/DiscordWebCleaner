@@ -22,6 +22,7 @@ function createClientEnv({
   transportId = '620632',
   userStoreId = '287809',
   preStops = [],
+  clock = Date,
 } = {}) {
   const listeners = new Map();
   let factoryStringifyCount = 0;
@@ -50,7 +51,7 @@ function createClientEnv({
     location: { origin, pathname },
     document: { scripts: [{ src: 'https://discord.com/assets/web.abc123.js' }] },
     AbortController,
-    Date,
+    Date: clock,
     Event: class Event { constructor(type) { this.type = type; } },
     Map,
     Set,
@@ -85,6 +86,7 @@ function createClientEnv({
     dispatchStop: (op = 'op-1') => context.dispatchEvent(new context.Event('discord-cleaner-stop-' + op)),
     stops: () => context[Symbol.for('discord-cleaner-stops')],
     factoryScans: () => factoryStringifyCount,
+    loadUserStore: () => { cache[userStoreId] = { exports: userStore }; },
     chunks,
   };
 }
@@ -139,6 +141,68 @@ test('cache missing UserStore so subsequent calls skip webpack factory scans', a
   assert.equal(second.status, 200);
   assert.equal(meCalls, 2);
   assert.equal(env.factoryScans(), scansAfterFirst);
+});
+
+test('pick up a late UserStore immediately without a second factory scan', async () => {
+  let lookups = 0;
+  const env = createClientEnv({
+    includeUserStore: false,
+    http: makeTransport({ get: async ({ url }) => {
+      if (url !== '/users/@me') return { status: 200, body: { messages: [] } };
+      if (++lookups > 1) return { status: 429 };
+      return { status: 200, body: { id: accountId } };
+    } }),
+  });
+  const first = await env.run({ action: 'search' });
+  const scans = env.factoryScans();
+  env.loadUserStore();
+  const next = await env.run({ action: 'search', modules: first.modules, author: accountId });
+  assert.equal(next.status, 200);
+  assert.equal(next.modules.users, '287809');
+  assert.equal(lookups, 1);
+  assert.equal(env.factoryScans(), scans);
+});
+
+test('retry discovery at a different ID after a bounded miss, without sliding the deadline', async () => {
+  let now = Date.now();
+  let lookups = 0;
+  const env = createClientEnv({
+    includeUserStore: false, userStoreId: '123456', clock: { now: () => now },
+    http: makeTransport({ get: async ({ url }) => {
+      if (url !== '/users/@me') return { status: 200, body: { messages: [] } };
+      lookups++;
+      return { status: 200, body: { id: accountId } };
+    } }),
+  });
+  const first = await env.run({ action: 'search' });
+  const scans = env.factoryScans();
+  now += 20000;
+  const second = await env.run({ action: 'search', modules: first.modules });
+  assert.equal(env.factoryScans(), scans);
+  env.loadUserStore();
+  now += 10001;
+  const third = await env.run({ action: 'search', modules: second.modules, deadline: now + 30000 });
+  assert.equal(third.modules.users, '123456');
+  assert.equal(lookups, 2);
+  assert.equal(env.factoryScans(), scans + 1);
+});
+
+test('a newly available store must still match the account selected for deletion', async () => {
+  let deletes = 0;
+  const env = createClientEnv({
+    includeUserStore: false,
+    userStore: { constructor: { displayName: 'UserStore' }, getCurrentUser: () => ({ id: otherId }) },
+    http: makeTransport({
+      get: async ({ url }) => ({ status: 200, body: url === '/users/@me' ? { id: accountId } : { messages: [] } }),
+      del: async () => { deletes++; return { status: 204 }; },
+    }),
+  });
+  const first = await env.run({ action: 'search' });
+  env.loadUserStore();
+  const result = await env.run({ action: 'delete', modules: first.modules, author: accountId,
+    rows: [{ id: msgA, author: accountId, channel }] });
+  assert.equal(deletes, 0);
+  assert.match(result.fatal, /계정이 바뀌었습니다/);
 });
 
 test('return identityRetry with cached modules when /users/@me hits 429', async () => {

@@ -103,7 +103,7 @@
     <section role="region" aria-label="내 메시지 정리">
       <header id="drag">
         <div class="row"><span class="icon">${icon('mark')}</span>
-          <div><h2>내 메시지 정리</h2><small id="context">Discord Web Cleaner · 3.1.1</small></div>
+          <div><h2>내 메시지 정리</h2><small id="context">Discord Web Cleaner · 3.1.2</small></div>
         </div>
         <div class="row">
           <button class="ghost" id="prefs" title="간격 설정" aria-label="간격 설정" aria-expanded="false">${icon('sliders')}</button>

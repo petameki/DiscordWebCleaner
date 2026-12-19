@@ -229,3 +229,57 @@ test('record stop marker and finish cleanly when request is skipped', async()=>{
   assert.equal(tab.messages.at(-2).unknown,0);
   assert.equal(tab.messages.at(-1).type,'done');
 });
+
+for (const honorsAbort of [true, false]) {
+  test('stop during identity lookup keeps the selection usable (honors abort: ' + honorsAbort + ')', async () => {
+    let started, finishIdentity, deletes = 0;
+    const pending = new Promise(resolve => { started = resolve; });
+    const get = ({ signal }) => new Promise((resolve, reject) => {
+      finishIdentity = () => resolve({ status: 200, body: { id: author } });
+      if (honorsAbort) signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      started();
+    });
+    const del = async () => { deletes++; return { status: 204 }; };
+    const runtime = Object.assign(() => {}, { c: {
+      620632: { exports: { get, del, post: get, put: get, patch: get } },
+    } });
+    const chunks = [];
+    chunks.push = entry => entry[2](runtime);
+    const context = vm.createContext({
+      location: { origin: 'https://discord.com', pathname: path },
+      window: Object.assign(new EventTarget(), { webpackChunkdiscord_app: chunks }),
+      Event, AbortController, setTimeout, clearTimeout, Date: { now: () => worker.now() },
+    });
+    const client = vm.runInContext(fs.readFileSync(require.resolve('../discord-client.js'), 'utf8') +
+      '\ndiscordRequest', context);
+    const worker = createWorker(async ({ func, args: [arg] }) => {
+      const run = typeof arg === 'string' ? vm.runInContext('(' + func.toString() + ')', context) : client;
+      return [{ result: await run(arg) }];
+    });
+    const tab = worker.open(1);
+    const job = tab.receive({ action: 'delete', path, rows });
+    await Promise.race([pending, job.then(() => assert.fail('identity was never requested'))]);
+    await tab.receive({ action: 'stop' });
+    // A late identity response must not be needed to complete a stopped job.
+    try {
+      await Promise.race([job, new Promise(resolve => setImmediate(resolve))]);
+      const result = tab.messages.at(-2);
+      assert.equal(result?.type, 'delete-finished');
+      assert.equal(result.stopped, true);
+      assert.equal(result.requested, 2);
+      assert.equal(result.total + result.absent + result.failed + result.unknown, 0);
+      assert.equal(tab.messages.at(-1).type, 'done');
+      assert.ok(!tab.messages.some(message => message.type === 'error'));
+    } finally {
+      finishIdentity();
+      await job;
+    }
+    assert.equal(deletes, 0);
+  });
+}
+
+test('identity lookup failure without a user stop remains an error', async () => {
+  const { result, requests } = await simulate([{ identityRetry: true, status: 0 }]);
+  assert.equal(result.type, 'error');
+  assert.equal(requests.length, 1);
+});

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Discord Web Cleaner · 내 메시지 정리",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "description": "Discord 서버 채널에서 내가 쓴 글을 필터링하고, 선택한 내용을 백업하거나 삭제합니다.",
   "permissions": ["activeTab", "scripting", "storage"],
   "background": { "service_worker": "worker.js" },

@@ -37,7 +37,7 @@
   const display = i => matches[ui.sort.value === 'asc' ? matches.length - 1 - i : i];
   const limit = () => Math.ceil(matches.length / pageSize);
   const context = () => {
-    ui.context.textContent = preview ? [account, '#' + preview.split('/').at(-1)].filter(Boolean).join('  ·  ') : 'Discord Web Cleaner · 3.1.1';
+    ui.context.textContent = preview ? [account, '#' + preview.split('/').at(-1)].filter(Boolean).join('  ·  ') : 'Discord Web Cleaner · 3.1.2';
     ui.context.title = ui.context.textContent;
   };
 

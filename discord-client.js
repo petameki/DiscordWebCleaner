@@ -56,7 +56,7 @@ async function discordRequest(request) {
       return null;
     }
 
-    async function findModule(runtime, hint, markers, test, knownId, fallback = test) {
+    async function findModule(runtime, hint, markers, test, knownId, { fallback = test, scan = true } = {}) {
       for (const id of new Set([hint, knownId])) {
         if (!/^\d+$/.test(id ?? '')) continue;
         try {
@@ -65,6 +65,7 @@ async function discordRequest(request) {
         } catch { /* Continue with other modules. */ }
       }
 
+      if (!scan) return {};
       for (const [id, factory] of Object.entries(runtime.m ?? {})) {
         if (typeof factory !== 'function') continue;
         const code = Function.prototype.toString.call(factory);
@@ -94,7 +95,7 @@ async function discordRequest(request) {
     let transport;
     for (const candidate of runtimes) {
       const result = await findModule(candidate.value, request.modules?.transport,
-        ['failImmediatelyWhenRateLimited', 'onRequestCreated', 'interceptResponse', 'retry_after'], transportShape, '620632', boundTransport);
+        ['failImmediatelyWhenRateLimited', 'onRequestCreated', 'interceptResponse', 'retry_after'], transportShape, '620632', { fallback: boundTransport });
       if (result.value) { runtime = candidate.value; transport = result; break; }
     }
     const http = transport?.value;
@@ -140,15 +141,23 @@ async function discordRequest(request) {
       }
     }
 
-    const users = request.modules?.users === null
-      ? {}
-      : await findModule(runtime, request.modules?.users, ['"UserStore"', 'getCurrentUser'],
-        value => value.constructor?.displayName === 'UserStore' && typeof value.getCurrentUser === 'function', '287809');
+    // Always probe known IDs. Only throttle full scans, never cache account identity.
+    const cached = request.modules;
+    const recentMiss = cached?.users === null && cached.transport === transport.id &&
+      cached.usersRetryAt > Date.now();
+    const users = await findModule(runtime, cached?.users, ['"UserStore"', 'getCurrentUser'],
+      value => value.constructor?.displayName === 'UserStore' && typeof value.getCurrentUser === 'function',
+      '287809', { scan: !recentMiss });
     const modules = { transport: transport.id, users: users.id ?? null };
+    if (!users.id) modules.usersRetryAt = recentMiss ? cached.usersRetryAt : Date.now() + 30000;
     let account;
     try { account = users.value?.getCurrentUser(); } catch { /* Resolve the identity through the same session below. */ }
     if (!idPattern.test(account?.id || '')) {
-      const identity = await call('get', { url: '/users/@me' });
+      // A transport may ignore AbortSignal. Only race the read, never a submitted deletion.
+      const aborted = new Promise(resolve => {
+        controller.signal.addEventListener('abort', () => resolve({ status: 0, skipped: true }), { once: true });
+      });
+      const identity = await Promise.race([call('get', { url: '/users/@me' }), aborted]);
       if (!idPattern.test(identity.body?.id || '') || identity.status !== 200) {
         if (!identity.status || identity.status === 429 || identity.status >= 500) {
           return { identityRetry: true, status: identity.status, retry: identity.retry, modules,
