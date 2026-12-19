@@ -323,3 +323,63 @@ test('parse HTTP-date Retry-After headers and API error codes', async () => {
   assert.equal(result.code, 50001);
   assert.ok(result.retry > 2 && result.retry <= 6);
 });
+
+test('stop during search returns skipped immediately even if transport ignores abort', async () => {
+  let started, finishSearch;
+  const searchStarted = new Promise(resolve => { started = resolve; });
+  const env = createClientEnv({
+    http: makeTransport({
+      get: () => new Promise(resolve => {
+        finishSearch = () => resolve({ status: 200, body: { messages: [], total_results: 0 } });
+        started();
+      }),
+    }),
+  });
+  const pending = env.run({ action: 'search' });
+  await searchStarted;
+  env.dispatchStop('op-1');
+  let timeout;
+  try {
+    const result = await Promise.race([pending, new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('stopped search waited for late response')), 2000);
+    })]);
+    assert.equal(result.skipped, true);
+    assert.equal(result.status, 0);
+    assert.equal(result.modules.transport, '620632');
+  } finally {
+    clearTimeout(timeout);
+    finishSearch();
+    await pending;
+  }
+});
+
+test('read removes its abort listener once the request settles', async () => {
+  let removed = 0;
+  let capturedSignal;
+  const origAdd = AbortSignal.prototype.addEventListener;
+  const origRemove = AbortSignal.prototype.removeEventListener;
+  AbortSignal.prototype.addEventListener = function (...args) {
+    capturedSignal = this;
+    return origAdd.apply(this, args);
+  };
+  AbortSignal.prototype.removeEventListener = function (...args) {
+    if (this === capturedSignal && args[0] === 'abort') removed++;
+    return origRemove.apply(this, args);
+  };
+  try {
+    const env = createClientEnv({
+      includeUserStore: false,
+      http: makeTransport({
+        get: async ({ url }) => url === '/users/@me'
+          ? { status: 200, body: { id: accountId, username: 'me' } }
+          : { status: 200, body: { messages: [], total_results: 0 } },
+      }),
+    });
+    const result = await env.run({ action: 'search' });
+    assert.equal(result.status, 200);
+    assert.equal(removed, 2);
+  } finally {
+    AbortSignal.prototype.addEventListener = origAdd;
+    AbortSignal.prototype.removeEventListener = origRemove;
+  }
+});

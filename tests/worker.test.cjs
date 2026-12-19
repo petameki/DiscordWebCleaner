@@ -261,8 +261,11 @@ for (const honorsAbort of [true, false]) {
     await Promise.race([pending, job.then(() => assert.fail('identity was never requested'))]);
     await tab.receive({ action: 'stop' });
     // A late identity response must not be needed to complete a stopped job.
+    let timeout;
     try {
-      await Promise.race([job, new Promise(resolve => setImmediate(resolve))]);
+      await Promise.race([job, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('stopped job waited for late identity response')), 2000);
+      })]);
       const result = tab.messages.at(-2);
       assert.equal(result?.type, 'delete-finished');
       assert.equal(result.stopped, true);
@@ -271,6 +274,7 @@ for (const honorsAbort of [true, false]) {
       assert.equal(tab.messages.at(-1).type, 'done');
       assert.ok(!tab.messages.some(message => message.type === 'error'));
     } finally {
+      clearTimeout(timeout);
       finishIdentity();
       await job;
     }

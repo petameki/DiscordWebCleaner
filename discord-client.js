@@ -141,6 +141,20 @@ async function discordRequest(request) {
       }
     }
 
+    // A transport may ignore AbortSignal. Only race reads, never a submitted deletion.
+    async function read(options) {
+      let onAbort;
+      const aborted = new Promise(resolve => {
+        onAbort = () => resolve({ status: 0, skipped: true });
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+      });
+      try {
+        return await Promise.race([call('get', options), aborted]);
+      } finally {
+        controller.signal.removeEventListener('abort', onAbort);
+      }
+    }
+
     // Always probe known IDs. Only throttle full scans, never cache account identity.
     const cached = request.modules;
     const recentMiss = cached?.users === null && cached.transport === transport.id &&
@@ -153,11 +167,7 @@ async function discordRequest(request) {
     let account;
     try { account = users.value?.getCurrentUser(); } catch { /* Resolve the identity through the same session below. */ }
     if (!idPattern.test(account?.id || '')) {
-      // A transport may ignore AbortSignal. Only race the read, never a submitted deletion.
-      const aborted = new Promise(resolve => {
-        controller.signal.addEventListener('abort', () => resolve({ status: 0, skipped: true }), { once: true });
-      });
-      const identity = await Promise.race([call('get', { url: '/users/@me' }), aborted]);
+      const identity = await read({ url: '/users/@me' });
       if (!idPattern.test(identity.body?.id || '') || identity.status !== 200) {
         if (!identity.status || identity.status === 429 || identity.status >= 500) {
           return { identityRetry: true, status: identity.status, retry: identity.retry, modules,
@@ -172,7 +182,7 @@ async function discordRequest(request) {
     if (request.action === 'search' && (!request.before || idPattern.test(request.before))) {
       const query = { author_id: [account.id], channel_id: [request.channel], limit: 25, sort_by: 'timestamp', sort_order: 'desc' };
       if (request.before) query.max_id = request.before;
-      const reply = await call('get', { url: `/guilds/${request.guild}/messages/search`, query });
+      const reply = await read({ url: `/guilds/${request.guild}/messages/search`, query });
       if (reply.status !== 200 || !Array.isArray(reply.body?.messages)) {
         if (reply.status === 200) return { fatal: '검색 결과 형식을 확인할 수 없습니다. Discord 웹 버전을 확인하세요.' };
         return { status: reply.status, retry: reply.retry, modules,
